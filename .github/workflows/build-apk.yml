@@ -22,47 +22,75 @@ jobs:
           java-version: '21'
 
       - name: Setup Android SDK (API 37.0)
+        shell: bash
         run: |
-          set -euo pipefail
+          set -eu
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
-          mkdir -p "$SDK_ROOT"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
 
-          SDKMANAGER=""
-          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          elif [ -x "$SDK_ROOT/tools/bin/sdkmanager" ]; then
-            SDKMANAGER="$SDK_ROOT/tools/bin/sdkmanager"
-          else
-            echo "Installing Android command-line tools..."
-            mkdir -p "$SDK_ROOT/cmdline-tools"
+          # Garante cmdline-tools atualizado (versões antigas não listam API 37.0)
+          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            echo "Baixando Android command-line tools..."
             TMP_ZIP="/tmp/cmdline-tools.zip"
-            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$TMP_ZIP"
-            unzip -q "$TMP_ZIP" -d "$SDK_ROOT/cmdline-tools"
-            mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
-            rm -f "$TMP_ZIP"
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip" -o "$TMP_ZIP" \
+              || curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$TMP_ZIP"
+            rm -rf /tmp/cmdline-extract
+            mkdir -p /tmp/cmdline-extract
+            unzip -q "$TMP_ZIP" -d /tmp/cmdline-extract
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv /tmp/cmdline-extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf "$TMP_ZIP" /tmp/cmdline-extract
           fi
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          export ANDROID_HOME="$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          # Aceita licenças sem falhar por SIGPIPE
+          set +e
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --update > /dev/null 2>&1
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1
+          set -e
+
+          # Instala Platform-Tools, API 37.0 e Build-Tools 37.0.0
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "cmdline-tools;latest" \
             "platform-tools" \
             "platforms;android-37.0" \
-            "build-tools;37.0.0"
+            "build-tools;37.0.0" \
+          || {
+            echo "Falha no canal estável; tentando com --channel=1..."
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=1 \
+              "platform-tools" \
+              "platforms;android-37.0" \
+              "build-tools;37.0.0"
+          }
+
+          # Corrige compatibilidade de caminho android-37 vs android-37.0
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          fi
+
+          ls -la "$SDK_ROOT/platforms"
+          ls -la "$SDK_ROOT/build-tools"
 
       - name: Prepare debug keystore and env
+        shell: bash
         run: |
-          set -euo pipefail
+          set -eu
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
           fi
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           chmod +x gradlew
 
       - name: Setup Gradle cache
