@@ -115,20 +115,71 @@ jobs:
         shell: bash
         run: |
           set -eu
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -di debug.keystore.base64 > debug.keystore
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "::error::Android SDK directory not found: $SDK_DIR"
+            exit 1
           fi
-          if [ ! -f .env ] && [ -f .env.example ]; then
-            cp .env.example .env
+          echo "sdk.dir=$SDK_DIR" > local.properties
+
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              echo "Decodificando debug.keystore.base64..."
+              if ! (tr -d '\r\n\t ' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null \
+                && keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1); then
+                echo "::warning::debug.keystore.base64 inválido; gerando debug.keystore temporária."
+                rm -f debug.keystore
+              fi
+            fi
           fi
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
-          chmod +x gradlew
+
+          if [ ! -f debug.keystore ]; then
+            echo "::warning::debug.keystore não encontrada; gerando keystore de debug padrão (adiciona SHA-1 no Firebase se usar Login Google)."
+            keytool -genkeypair -noprompt \
+              -storetype PKCS12 \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          if [ ! -f .env ]; then
+            if [ -f .env.example ]; then
+              cp .env.example .env
+            else
+              touch .env
+            fi
+          fi
+
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            echo "gradlew encontrado e marcado como executável."
+          else
+            echo "::warning::gradlew não encontrado no repositório; o build usará Gradle 9.3.1 instalado pelo setup-gradle."
+          fi
+
+          echo "=== Estado da preparação ==="
+          ls -lh debug.keystore .env local.properties
+          [ -f gradle/wrapper/gradle-wrapper.jar ] && echo "gradle-wrapper.jar: OK" || echo "gradle-wrapper.jar: ausente (usando Gradle 9.3.1)"
 
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        shell: bash
+        run: |
+          set -eu
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
