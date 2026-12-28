@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -59,6 +60,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import coil.compose.AsyncImage
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -103,23 +105,27 @@ fun signOutUser(
 @Composable
 fun AuthScreen(onAuthSuccess: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val webClientId = remember(resources) {
+        try {
+            resources.getString(R.string.default_web_client_id)
+        } catch (_: Exception) {
+            null
+        }
+    }
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     // Tentativa silenciosa no cold start usando GetGoogleIdOption (uma opção por request)
-    LaunchedEffect(Unit) {
+    LaunchedEffect(webClientId) {
         if (Firebase.auth.currentUser != null) {
             onAuthSuccess()
             return@LaunchedEffect
         }
         val activity = context.findActivity() ?: return@LaunchedEffect
-        val clientId = try {
-            context.getString(R.string.default_web_client_id)
-        } catch (_: Exception) {
-            return@LaunchedEffect
-        }
+        val clientId = webClientId ?: return@LaunchedEffect
         try {
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(true)
@@ -135,6 +141,8 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             }
+        } catch (e: NoCredentialException) {
+            Log.i("Auth", "Nenhuma credencial Google salva ainda: ${e.message}")
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -252,9 +260,8 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         errorMessage = "Contexto de Activity indisponível."
                         return@Button
                     }
-                    val clientId = try {
-                        context.getString(R.string.default_web_client_id)
-                    } catch (_: Exception) {
+                    val clientId = webClientId
+                    if (clientId == null) {
                         errorMessage = "Configuração do Google Sign-In ausente."
                         return@Button
                     }
@@ -278,6 +285,10 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                                 isLoading = false
                                 errorMessage = "Tipo de credencial inesperado."
                             }
+                        } catch (e: NoCredentialException) {
+                            Log.w("Auth", "Nenhuma conta Google disponível: ${e.message}", e)
+                            isLoading = false
+                            errorMessage = "Adicione uma conta Google neste dispositivo para entrar."
                         } catch (e: GetCredentialCancellationException) {
                             Log.w("Auth", "Google Sign-In cancelado: ${e.message}", e)
                             isLoading = false

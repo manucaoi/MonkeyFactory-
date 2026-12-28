@@ -26,57 +26,88 @@ jobs:
         run: |
           set -eu
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
-          mkdir -p "$SDK_ROOT/cmdline-tools"
+          mkdir -p "$SDK_ROOT/cmdline-tools" "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
 
-          # Garante cmdline-tools atualizado (versões antigas não listam API 37.0)
-          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            echo "Baixando Android command-line tools..."
-            TMP_ZIP="/tmp/cmdline-tools.zip"
+          ensure_fresh_cmdline_tools() {
+            echo "Baixando Android command-line tools atualizado em diretório isolado..."
+            local TMP_ZIP="/tmp/cmdline-tools.zip"
+            local ALT_DIR="/tmp/android-cmdline-tools"
             curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip" -o "$TMP_ZIP" \
               || curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$TMP_ZIP"
-            rm -rf /tmp/cmdline-extract
+            rm -rf "$ALT_DIR" /tmp/cmdline-extract
             mkdir -p /tmp/cmdline-extract
             unzip -q "$TMP_ZIP" -d /tmp/cmdline-extract
-            rm -rf "$SDK_ROOT/cmdline-tools/latest"
-            mv /tmp/cmdline-extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            mv /tmp/cmdline-extract/cmdline-tools "$ALT_DIR"
             rm -rf "$TMP_ZIP" /tmp/cmdline-extract
+            SDKMANAGER="$ALT_DIR/bin/sdkmanager"
+          }
+
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          else
+            ensure_fresh_cmdline_tools
           fi
 
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
 
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
-          # Aceita licenças sem falhar por SIGPIPE
-          set +e
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --update > /dev/null 2>&1
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1
-          set -e
+          accept_licenses() {
+            set +e
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1
+            set -e
+          }
 
-          # Instala Platform-Tools, API 37.0 e Build-Tools 37.0.0
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
-            "cmdline-tools;latest" \
-            "platform-tools" \
-            "platforms;android-37.0" \
-            "build-tools;37.0.0" \
-          || {
-            echo "Falha no canal estável; tentando com --channel=1..."
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=1 \
+          echo "=== Versão do sdkmanager ==="
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --version || true
+          accept_licenses
+
+          install_pkg() {
+            local ch="$1"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel="$ch" \
               "platform-tools" \
               "platforms;android-37.0" \
+              "build-tools;37.0.0" \
+            || "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel="$ch" \
+              "platform-tools" \
+              "platforms;android-37" \
               "build-tools;37.0.0"
           }
 
-          # Corrige compatibilidade de caminho android-37 vs android-37.0
-          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
-            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          try_install_all_channels() {
+            accept_licenses
+            install_pkg 0 || install_pkg 1 || install_pkg 2 || install_pkg 3
+          }
+
+          if [ ! -d "$SDK_ROOT/platforms/android-37.0" ] || [ ! -d "$SDK_ROOT/build-tools/37.0.0" ]; then
+            echo "Instalando platform-tools, platforms;android-37.0 e build-tools;37.0.0..."
+            if ! try_install_all_channels; then
+              echo "Tentando novamente com command-line tools atualizado..."
+              ensure_fresh_cmdline_tools
+              echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+              if ! try_install_all_channels; then
+                echo "=== Pacotes android-37 disponíveis ==="
+                "$SDKMANAGER" --sdk_root="$SDK_ROOT" --list --channel=3 2>&1 | grep -iE "android-37|build-tools;37" || true
+                exit 1
+              fi
+            fi
           fi
 
+          # Garante symlinks nos dois sentidos (android-37 <-> android-37.0) para compatibilidade com AGP
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
+          elif [ -d "$SDK_ROOT/platforms/android-37" ] && [ ! -e "$SDK_ROOT/platforms/android-37.0" ]; then
+            ln -s "$SDK_ROOT/platforms/android-37" "$SDK_ROOT/platforms/android-37.0"
+          fi
+
+          echo "=== SDK instalado ==="
           ls -la "$SDK_ROOT/platforms"
           ls -la "$SDK_ROOT/build-tools"
 
@@ -85,7 +116,7 @@ jobs:
         run: |
           set -eu
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            base64 -di debug.keystore.base64 > debug.keystore
           fi
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
