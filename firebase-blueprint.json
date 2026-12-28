@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil persistente do jogador com moedas, skins, chapéus, ferramentas e ajustes de controle.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID do usuário autenticado via Google Sign-In." },
+        "displayName": { "type": "string", "description": "Apelido exibido no jogo." },
+        "coins": { "type": "integer", "description": "Saldo de moedas do jogador." },
+        "ownedSkins": { "type": "array", "description": "Lista de skins desbloqueadas." },
+        "ownedHats": { "type": "array", "description": "Lista de chapéus/acessórios desbloqueados." },
+        "ownedTools": { "type": "array", "description": "Lista de ferramentas de sobrevivência desbloqueadas." },
+        "equippedSkin": {
+          "type": "string",
+          "enum": ["plastic_glossy", "gilla_original", "plush_fabric", "robot_metal"]
+        },
+        "equippedHat": {
+          "type": "string",
+          "enum": ["none", "cap_amber", "crown_gold", "vr_visor", "neon_glasses", "explorer_hat"]
+        },
+        "equippedTool": {
+          "type": "string",
+          "enum": ["none", "flashlight", "stun_baton", "build_hammer"]
+        },
+        "controlMode": {
+          "type": "string",
+          "enum": ["MOBILE_DUAL", "MOBILE_CONV", "VR_OPENXR"]
+        },
+        "graphicsQuality": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH"]
+        },
+        "joystickScale": { "type": "number" },
+        "joystickSensitivity": { "type": "number" },
+        "joystickReach": { "type": "number" },
+        "wallsBuiltTotal": { "type": "integer" },
+        "monstersStunnedTotal": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Definido via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Definido via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "coins",
+        "ownedSkins",
+        "ownedHats",
+        "ownedTools",
+        "equippedSkin",
+        "equippedHat",
+        "equippedTool",
+        "controlMode",
+        "graphicsQuality",
+        "joystickScale",
+        "joystickSensitivity",
+        "joystickReach",
+        "wallsBuiltTotal",
+        "monstersStunnedTotal",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameRoom": {
+      "title": "GameRoom",
+      "description": "Sala multiplayer cross-play compartilhada entre jogadores Mobile e VR.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "memberUids": { "type": "array" },
+        "vrCount": { "type": "integer" },
+        "mobileCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "code", "visibility", "memberUids", "vrCount", "mobileCount", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Estado sincronizado em tempo real do jogador dentro de uma sala cross-play.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "displayName": { "type": "string" },
+        "controlMode": { "type": "string", "enum": ["MOBILE_DUAL", "MOBILE_CONV", "VR_OPENXR"] },
+        "skin": { "type": "string" },
+        "hat": { "type": "string" },
+        "tool": { "type": "string" },
+        "flashlightOn": { "type": "boolean" },
+        "posX": { "type": "number" },
+        "posY": { "type": "number" },
+        "posZ": { "type": "number" },
+        "velX": { "type": "number" },
+        "velY": { "type": "number" },
+        "velZ": { "type": "number" },
+        "yaw": { "type": "number" },
+        "pitch": { "type": "number" },
+        "leftHandX": { "type": "number" },
+        "leftHandY": { "type": "number" },
+        "leftHandZ": { "type": "number" },
+        "rightHandX": { "type": "number" },
+        "rightHandY": { "type": "number" },
+        "rightHandZ": { "type": "number" },
+        "animState": { "type": "string" },
+        "biome": { "type": "string" },
+        "hp": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "roomId", "visibility", "displayName", "controlMode",
+        "skin", "hat", "tool", "flashlightOn",
+        "posX", "posY", "posZ", "velX", "velY", "velZ", "yaw", "pitch",
+        "leftHandX", "leftHandY", "leftHandZ", "rightHandX", "rightHandY", "rightHandZ",
+        "animState", "biome", "hp", "updatedAt"
+      ]
+    },
+    "DefensiveWall": {
+      "title": "DefensiveWall",
+      "description": "Parede defensiva escalável construída com o martelo e sincronizada na sala.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "posX": { "type": "number" },
+        "posY": { "type": "number" },
+        "posZ": { "type": "number" },
+        "hp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "roomId", "visibility", "posX", "posY", "posZ", "hp", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Dados persistentes isolados por usuário autenticado."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "GameRoom" },
+      "description": "Salas cross-play públicas e privadas."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "RoomPlayer" },
+      "description": "Estado sincronizado de mãos, corpo, IK, skin e modo de controle."
+    },
+    "/rooms/{roomId}/walls/{wallId}": {
+      "schema": { "$ref": "DefensiveWall" },
+      "description": "Paredes defensivas construídas pelos jogadores na sala."
+    }
+  }
+}

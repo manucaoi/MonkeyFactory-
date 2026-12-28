@@ -1,0 +1,6 @@
+{
+  "name": "Gilla Primo",
+  "description": "Jogo 3D multiplayer com física real nas mãos, modo Mobile e VR OpenXR, skins, mundo aberto e sobrevivência.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Gilla Primo</string>
+    <string name="sign_in_google">Entrar com Google</string>
+    <string name="hero_subtitle">Mundo 3D Cross-Play · Mobile &amp; VR OpenXR</string>
+    <string name="play_now">Entrar na Floresta</string>
+    <string name="mode_dual_hand">Dual Hand Joysticks</string>
+    <string name="mode_conventional">Convencional</string>
+    <string name="mode_vr">VR OpenXR</string>
+    <string name="rooms_title">Salas Cross-Play</string>
+    <string name="shop_title">Loja &amp; Skins</string>
+    <string name="inventory_title">Inventário</string>
+    <string name="settings_title">Configurações</string>
+    <string name="quality_low">Baixa</string>
+    <string name="quality_medium">Média</string>
+    <string name="quality_high">Alta</string>
+    <string name="action_flashlight">Lanterna</string>
+    <string name="action_stun">Atordoar</string>
+    <string name="action_build">Construir</string>
+    <string name="action_leave_room">Sair da Sala</string>
+</resources>

@@ -1,0 +1,275 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSkin(skin) {
+      return skin in ['plastic_glossy', 'gilla_original', 'plush_fabric', 'robot_metal'];
+    }
+
+    function isValidHat(hat) {
+      return hat in ['none', 'cap_amber', 'crown_gold', 'vr_visor', 'neon_glasses', 'explorer_hat'];
+    }
+
+    function isValidTool(tool) {
+      return tool in ['none', 'flashlight', 'stun_baton', 'build_hammer'];
+    }
+
+    function isValidMode(mode) {
+      return mode in ['MOBILE_DUAL', 'MOBILE_CONV', 'VR_OPENXR'];
+    }
+
+    function isValidQuality(q) {
+      return q in ['LOW', 'MEDIUM', 'HIGH'];
+    }
+
+    function isValidVisibility(v) {
+      return v in ['public', 'private'];
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+        data.coins is int && data.coins >= 0 && data.coins <= 999999 &&
+        isValidStringList(data.ownedSkins, 20) &&
+        isValidStringList(data.ownedHats, 30) &&
+        isValidStringList(data.ownedTools, 20) &&
+        isValidSkin(data.equippedSkin) &&
+        isValidHat(data.equippedHat) &&
+        isValidTool(data.equippedTool) &&
+        isValidMode(data.controlMode) &&
+        isValidQuality(data.graphicsQuality) &&
+        data.joystickScale is number && data.joystickScale >= 0.6 && data.joystickScale <= 1.6 &&
+        data.joystickSensitivity is number && data.joystickSensitivity >= 0.5 && data.joystickSensitivity <= 2.5 &&
+        data.joystickReach is number && data.joystickReach >= 0.6 && data.joystickReach <= 1.6 &&
+        data.wallsBuiltTotal is int && data.wallsBuiltTotal >= 0 && data.wallsBuiltTotal <= 100000 &&
+        data.monstersStunnedTotal is int && data.monstersStunnedTotal >= 0 && data.monstersStunnedTotal <= 100000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidGameRoom(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 32 &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 18 &&
+        isValidVisibility(data.visibility) &&
+        isValidStringList(data.memberUids, 16) &&
+        data.vrCount is int && data.vrCount >= 0 && data.vrCount <= 16 &&
+        data.mobileCount is int && data.mobileCount >= 0 && data.mobileCount <= 16 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoomPlayer(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        data.roomId is string && data.roomId.size() <= 128 &&
+        isValidVisibility(data.visibility) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+        isValidMode(data.controlMode) &&
+        isValidSkin(data.skin) &&
+        isValidHat(data.hat) &&
+        isValidTool(data.tool) &&
+        data.flashlightOn is bool &&
+        data.posX is number && data.posX >= -250 && data.posX <= 250 &&
+        data.posY is number && data.posY >= -40 && data.posY <= 120 &&
+        data.posZ is number && data.posZ >= -250 && data.posZ <= 250 &&
+        data.velX is number && data.velX >= -40 && data.velX <= 40 &&
+        data.velY is number && data.velY >= -40 && data.velY <= 40 &&
+        data.velZ is number && data.velZ >= -40 && data.velZ <= 40 &&
+        data.yaw is number && data.pitch is number &&
+        data.leftHandX is number && data.leftHandY is number && data.leftHandZ is number &&
+        data.rightHandX is number && data.rightHandY is number && data.rightHandZ is number &&
+        data.animState is string && data.animState.size() <= 24 &&
+        data.biome is string && data.biome.size() <= 32 &&
+        data.hp is int && data.hp >= 0 && data.hp <= 100 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDefensiveWall(data) {
+      return data.ownerId is string && data.ownerId.size() <= 128 &&
+        data.roomId is string && data.roomId.size() <= 128 &&
+        isValidVisibility(data.visibility) &&
+        data.posX is number && data.posX >= -220 && data.posX <= 220 &&
+        data.posY is number && data.posY >= -30 && data.posY <= 80 &&
+        data.posZ is number && data.posZ >= -220 && data.posZ <= 220 &&
+        data.hp is int && data.hp >= 0 && data.hp <= 100 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 1. Perfis persistentes (isolamento total por dono)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isOwner(userId);
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'coins', 'ownedSkins', 'ownedHats', 'ownedTools',
+          'equippedSkin', 'equippedHat', 'equippedTool', 'controlMode', 'graphicsQuality',
+          'joystickScale', 'joystickSensitivity', 'joystickReach',
+          'wallsBuiltTotal', 'monstersStunnedTotal', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'coins', 'ownedSkins', 'ownedHats', 'ownedTools',
+          'equippedSkin', 'equippedHat', 'equippedTool', 'controlMode', 'graphicsQuality',
+          'joystickScale', 'joystickSensitivity', 'joystickReach',
+          'wallsBuiltTotal', 'monstersStunnedTotal', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'coins', 'ownedSkins', 'ownedHats', 'ownedTools',
+          'equippedSkin', 'equippedHat', 'equippedTool', 'controlMode', 'graphicsQuality',
+          'joystickScale', 'joystickSensitivity', 'joystickReach',
+          'wallsBuiltTotal', 'monstersStunnedTotal', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 2. Salas Cross-Play (públicas listáveis por autenticados, privadas só por membros)
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && isSignedIn() &&
+        (existing().visibility == 'public' || request.auth.uid in existing().memberUids);
+
+      allow list: if isSignedIn() &&
+        (resource.data.visibility == 'public' || request.auth.uid in resource.data.memberUids);
+
+      allow create: if isValidId(roomId) &&
+        isSignedIn() &&
+        incoming().ownerId == request.auth.uid &&
+        request.auth.uid in incoming().memberUids &&
+        incoming().keys().hasAll([
+          'ownerId', 'name', 'code', 'visibility', 'memberUids',
+          'vrCount', 'mobileCount', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerId', 'name', 'code', 'visibility', 'memberUids',
+          'vrCount', 'mobileCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidGameRoom(incoming());
+
+      allow update: if isValidId(roomId) &&
+        isSignedIn() &&
+        isValidGameRoom(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'memberUids', 'vrCount', 'mobileCount', 'updatedAt'
+        ]) &&
+        (existing().visibility == 'public' || request.auth.uid in existing().memberUids);
+
+      allow delete: if isValidId(roomId) && isSignedIn() && existing().ownerId == request.auth.uid;
+
+      // 3. Jogadores dentro da sala (cada usuário escreve apenas o próprio estado)
+      match /players/{playerId} {
+        allow get: if isValidId(roomId) && isValidId(playerId) && isSignedIn() &&
+          (existing().visibility == 'public' || request.auth.uid == existing().userId);
+
+        allow list: if isSignedIn() &&
+          (resource.data.visibility == 'public' || request.auth.uid == resource.data.userId);
+
+        allow create: if isValidId(roomId) && isValidId(playerId) &&
+          isOwner(playerId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().roomId == roomId &&
+          incoming().keys().hasAll([
+            'userId', 'roomId', 'visibility', 'displayName', 'controlMode',
+            'skin', 'hat', 'tool', 'flashlightOn',
+            'posX', 'posY', 'posZ', 'velX', 'velY', 'velZ', 'yaw', 'pitch',
+            'leftHandX', 'leftHandY', 'leftHandZ', 'rightHandX', 'rightHandY', 'rightHandZ',
+            'animState', 'biome', 'hp', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'roomId', 'visibility', 'displayName', 'controlMode',
+            'skin', 'hat', 'tool', 'flashlightOn',
+            'posX', 'posY', 'posZ', 'velX', 'velY', 'velZ', 'yaw', 'pitch',
+            'leftHandX', 'leftHandY', 'leftHandZ', 'rightHandX', 'rightHandY', 'rightHandZ',
+            'animState', 'biome', 'hp', 'updatedAt'
+          ]) &&
+          isValidRoomPlayer(incoming()) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow update: if isValidId(roomId) && isValidId(playerId) &&
+          isOwner(playerId) &&
+          isValidRoomPlayer(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().roomId == existing().roomId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'controlMode', 'skin', 'hat', 'tool', 'flashlightOn',
+            'posX', 'posY', 'posZ', 'velX', 'velY', 'velZ', 'yaw', 'pitch',
+            'leftHandX', 'leftHandY', 'leftHandZ', 'rightHandX', 'rightHandY', 'rightHandZ',
+            'animState', 'biome', 'hp', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(roomId) && isValidId(playerId) && isOwner(playerId);
+      }
+
+      // 4. Paredes defensivas sincronizadas na sala
+      match /walls/{wallId} {
+        allow get: if isValidId(roomId) && isValidId(wallId) && isSignedIn() &&
+          (existing().visibility == 'public' || request.auth.uid == existing().ownerId);
+
+        allow list: if isSignedIn() &&
+          (resource.data.visibility == 'public' || request.auth.uid == resource.data.ownerId);
+
+        allow create: if isValidId(roomId) && isValidId(wallId) &&
+          isSignedIn() &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().roomId == roomId &&
+          incoming().keys().hasAll([
+            'ownerId', 'roomId', 'visibility', 'posX', 'posY', 'posZ', 'hp', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'ownerId', 'roomId', 'visibility', 'posX', 'posY', 'posZ', 'hp', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidDefensiveWall(incoming()) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow update: if isValidId(roomId) && isValidId(wallId) &&
+          isSignedIn() &&
+          isValidDefensiveWall(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().roomId == existing().roomId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['hp', 'updatedAt']);
+
+        allow delete: if isValidId(roomId) && isValidId(wallId) &&
+          isSignedIn() && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}
