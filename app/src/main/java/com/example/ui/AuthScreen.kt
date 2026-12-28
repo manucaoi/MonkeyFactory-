@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -23,7 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.ViewInAr
@@ -106,9 +107,11 @@ fun signOutUser(
 fun AuthScreen(onAuthSuccess: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val webClientId = remember(resources) {
+    val webClientId = remember(resources, context.packageName) {
         try {
-            resources.getString(R.string.default_web_client_id)
+            @SuppressLint("DiscouragedApi")
+            val resId = resources.getIdentifier("default_web_client_id", "string", context.packageName)
+            if (resId != 0) resources.getString(resId) else null
         } catch (_: Exception) {
             null
         }
@@ -319,7 +322,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Icon(Icons.Default.Login, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null)
                     Spacer(Modifier.width(10.dp))
                     Text(
                         text = stringResource(R.string.sign_in_google),
