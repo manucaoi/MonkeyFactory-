@@ -3,9 +3,13 @@ name: Build Android APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -187,3 +191,27 @@ jobs:
           name: gilla-primo-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -eu
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v1.0.${{ github.run_number }}"
+          fi
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="GillaPrimo-${TAG}.apk"
+          cp "$APK_SRC" "$APK_OUT"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_OUT" --clobber
+          else
+            gh release create "$TAG" "$APK_OUT" \
+              --title "Gilla Primo ${TAG}" \
+              --notes "APK Android compilado automaticamente pelo GitHub Actions (build #${{ github.run_number }})." \
+              --latest
+          fi
