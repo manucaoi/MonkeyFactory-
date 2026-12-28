@@ -90,11 +90,19 @@ fun GamePlayScreen(viewModel: GameViewModel) {
     val roomWalls by viewModel.roomWalls.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
-    val xrBridge = remember { OpenXrBridge(context) }
+    // Carregamento sob demanda do módulo VR: no modo Mobile nenhum recurso/sensor VR é inicializado.
+    val wantsVrModule = mode == ControlMode.VR_OPENXR || cameraMode == com.example.data.CameraViewMode.VR_STEREO
+    val xrBridge = remember(wantsVrModule) {
+        if (wantsVrModule) OpenXrBridge(context) else null
+    }
 
-    // Feedback háptico sutil nos empurrões de mão
-    DisposableEffect(Unit) {
-        val vibrator = context.getSystemService(Vibrator::class.java)
+    // Feedback háptico sutil nos empurrões de mão e ativação sob demanda do módulo VR
+    DisposableEffect(xrBridge) {
+        val vibrator = try {
+            context.getSystemService(Vibrator::class.java)
+        } catch (_: Exception) {
+            null
+        }
         viewModel.physics.onHapticImpulse = { intensity ->
             if (vibrator != null && vibrator.hasVibrator() && intensity > 0.35f) {
                 try {
@@ -107,9 +115,9 @@ fun GamePlayScreen(viewModel: GameViewModel) {
                 }
             }
         }
-        if (mode == ControlMode.VR_OPENXR) xrBridge.start()
+        xrBridge?.start()
         onDispose {
-            xrBridge.stop()
+            xrBridge?.stop()
             viewModel.physics.onHapticImpulse = null
         }
     }
@@ -127,11 +135,11 @@ fun GamePlayScreen(viewModel: GameViewModel) {
         }
     }
 
-    val renderer = remember {
+    val renderer = remember(xrBridge) {
         WorldRenderer3D(viewModel.physics) { dt, nowMs ->
             val liveProfile = viewModel.currentProfile
             val liveMode = ControlMode.fromId(liveProfile.controlMode)
-            if (liveMode == ControlMode.VR_OPENXR && xrBridge.sensorActive) {
+            if (liveMode == ControlMode.VR_OPENXR && xrBridge?.sensorActive == true) {
                 viewModel.physics.headYaw = xrBridge.headYaw
                 viewModel.physics.headPitch = xrBridge.headPitch
             }
@@ -359,7 +367,7 @@ fun GamePlayScreen(viewModel: GameViewModel) {
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
-                                text = if (xrBridge.isOpenXrRuntimeAvailable) "OpenXR ativo" else "VR Giroscópio ativo",
+                                text = if (xrBridge?.isOpenXrRuntimeAvailable == true) "OpenXR ativo" else "VR Giroscópio ativo",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)

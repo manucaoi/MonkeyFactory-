@@ -36,10 +36,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class GameViewModel(
-    private val repository: GameRepository,
+    private val repository: GameRepository?,
     val currentUserId: String,
     private val displayNameFallback: String
 ) : ViewModel() {
+
+    val isOfflineMode: Boolean get() = repository == null
 
     val physics = HandPhysicsEngine()
     val netClient = AuthoritativeGameClient()
@@ -59,8 +61,28 @@ class GameViewModel(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
-    private val _networkBadge = MutableStateFlow("Firestore Cross-Play")
+    private val _networkBadge = MutableStateFlow(
+        if (repository == null) "Modo Local Mobile" else "Firestore Cross-Play"
+    )
     val networkBadge: StateFlow<String> = _networkBadge.asStateFlow()
+
+    private val _localProfile = MutableStateFlow(
+        UserProfile(userId = currentUserId, displayName = displayNameFallback)
+    )
+    private val _localRooms = MutableStateFlow(
+        listOf(
+            GameRoom(
+                id = "local_floresta_01",
+                ownerId = currentUserId,
+                code = "FLORESTA-01",
+                name = "Floresta Esmeralda",
+                visibility = "public",
+                memberUids = listOf(currentUserId),
+                vrCount = 0L,
+                mobileCount = 1L
+            )
+        )
+    )
 
     private val _nodeServerUrl = MutableStateFlow("ws://10.0.2.2:8080/ws")
     val nodeServerUrl: StateFlow<String> = _nodeServerUrl.asStateFlow()
@@ -80,57 +102,87 @@ class GameViewModel(
     private val _roomWalls = MutableStateFlow<List<DefensiveWall>>(emptyList())
     val roomWalls: StateFlow<List<DefensiveWall>> = _roomWalls.asStateFlow()
 
-    val profileState: StateFlow<UiState<UserProfile>> = repository.observeProfile(currentUserId)
-        .map<UserProfile?, UiState<UserProfile>> { prof ->
-            if (prof != null) {
+    val profileState: StateFlow<UiState<UserProfile>> = if (repository != null) {
+        repository.observeProfile(currentUserId)
+            .map<UserProfile?, UiState<UserProfile>> { prof ->
+                if (prof != null) {
+                    physics.reachScale = prof.joystickReach.toFloat().coerceIn(0.6f, 1.6f)
+                    physics.sensitivity = prof.joystickSensitivity.toFloat().coerceIn(0.5f, 2.5f)
+                    UiState.Success(prof)
+                } else {
+                    UiState.Loading
+                }
+            }
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                Log.w("GameVM", "Erro ao observar perfil", fsError ?: error)
+                emit(UiState.Error((fsError ?: error).message ?: "Falha ao carregar perfil"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading
+            )
+    } else {
+        _localProfile
+            .map<UserProfile, UiState<UserProfile>> { prof ->
                 physics.reachScale = prof.joystickReach.toFloat().coerceIn(0.6f, 1.6f)
                 physics.sensitivity = prof.joystickSensitivity.toFloat().coerceIn(0.5f, 2.5f)
                 UiState.Success(prof)
-            } else {
-                UiState.Loading
             }
-        }
-        .catch { error ->
-            val fsError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (fsError == null && error is CancellationException) throw error
-            Log.w("GameVM", "Erro ao observar perfil", fsError ?: error)
-            emit(UiState.Error((fsError ?: error).message ?: "Falha ao carregar perfil"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = UiState.Loading
-        )
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Success(_localProfile.value)
+            )
+    }
 
-    val publicRoomsState: StateFlow<UiState<List<GameRoom>>> = repository.observePublicRooms()
-        .map<List<GameRoom>, UiState<List<GameRoom>>> { UiState.Success(it) }
-        .catch { error ->
-            val fsError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (fsError == null && error is CancellationException) throw error
-            Log.w("GameVM", "Erro ao listar salas", fsError ?: error)
-            emit(UiState.Error((fsError ?: error).message ?: "Falha ao listar salas"))
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = UiState.Loading
-        )
+    val publicRoomsState: StateFlow<UiState<List<GameRoom>>> = if (repository != null) {
+        repository.observePublicRooms()
+            .map<List<GameRoom>, UiState<List<GameRoom>>> { UiState.Success(it) }
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                Log.w("GameVM", "Erro ao listar salas", fsError ?: error)
+                emit(UiState.Error((fsError ?: error).message ?: "Falha ao listar salas"))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading
+            )
+    } else {
+        _localRooms
+            .map<List<GameRoom>, UiState<List<GameRoom>>> { UiState.Success(it) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Success(_localRooms.value)
+            )
+    }
 
     private var roomSyncJob: Job? = null
     private var playersListenJob: Job? = null
     private var wallsListenJob: Job? = null
 
     init {
-        viewModelScope.launch {
-            repository.ensureProfileExists(currentUserId, displayNameFallback)
+        if (repository != null) {
+            viewModelScope.launch {
+                repository.ensureProfileExists(currentUserId, displayNameFallback)
+            }
         }
         physics.onCoinCollected = { value ->
             viewModelScope.launch {
-                repository.addCoins(currentUserId, value)
+                if (repository != null) {
+                    repository.addCoins(currentUserId, value)
+                } else {
+                    _localProfile.value = _localProfile.value.copy(coins = _localProfile.value.coins + value)
+                }
                 showMessage("+$value moedas coletadas!")
             }
         }
@@ -172,8 +224,13 @@ class GameViewModel(
     fun selectControlMode(mode: ControlMode) {
         if (mode == ControlMode.VR_OPENXR) {
             _cameraMode.value = CameraViewMode.VR_STEREO
+            showMessage("Módulo VR OpenXR será carregado apenas ao entrar na sala.")
         } else if (_cameraMode.value == CameraViewMode.VR_STEREO) {
             _cameraMode.value = CameraViewMode.THIRD_PERSON
+        }
+        if (repository == null) {
+            _localProfile.value = _localProfile.value.copy(controlMode = mode.id)
+            return
         }
         viewModelScope.launch {
             repository.updateProfileFields(currentUserId, mapOf("controlMode" to mode.id))
@@ -189,6 +246,11 @@ class GameViewModel(
     }
 
     fun setGraphicsQuality(quality: GraphicsQuality) {
+        if (repository == null) {
+            _localProfile.value = _localProfile.value.copy(graphicsQuality = quality.id)
+            showMessage("Qualidade gráfica: ${quality.label}")
+            return
+        }
         viewModelScope.launch {
             repository.updateProfileFields(currentUserId, mapOf("graphicsQuality" to quality.id))
             showMessage("Qualidade gráfica: ${quality.label}")
@@ -196,21 +258,59 @@ class GameViewModel(
     }
 
     fun updateJoystickTuning(scale: Double, sensitivity: Double, reach: Double) {
-        physics.reachScale = reach.toFloat()
-        physics.sensitivity = sensitivity.toFloat()
+        val safeScale = scale.coerceIn(0.6, 1.6)
+        val safeSens = sensitivity.coerceIn(0.5, 2.5)
+        val safeReach = reach.coerceIn(0.6, 1.6)
+        physics.reachScale = safeReach.toFloat()
+        physics.sensitivity = safeSens.toFloat()
+        if (repository == null) {
+            _localProfile.value = _localProfile.value.copy(
+                joystickScale = safeScale,
+                joystickSensitivity = safeSens,
+                joystickReach = safeReach
+            )
+            showMessage("Ajustes salvos localmente!")
+            return
+        }
         viewModelScope.launch {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "joystickScale" to scale.coerceIn(0.6, 1.6),
-                    "joystickSensitivity" to sensitivity.coerceIn(0.5, 2.5),
-                    "joystickReach" to reach.coerceIn(0.6, 1.6)
+                    "joystickScale" to safeScale,
+                    "joystickSensitivity" to safeSens,
+                    "joystickReach" to safeReach
                 )
             )
         }
     }
 
+    private fun purchaseOrEquipLocally(category: String, itemId: String, price: Long, label: String) {
+        val prof = _localProfile.value
+        val owned = when (category) {
+            "skins" -> prof.ownedSkins
+            "hats" -> prof.ownedHats
+            else -> prof.ownedTools
+        }
+        val alreadyOwned = owned.contains(itemId)
+        if (!alreadyOwned && prof.coins < price) {
+            showMessage("Moedas insuficientes! Colete mais moedas na floresta.")
+            return
+        }
+        val newCoins = if (alreadyOwned) prof.coins else prof.coins - price
+        val newOwned = if (alreadyOwned) owned else owned + itemId
+        _localProfile.value = when (category) {
+            "skins" -> prof.copy(coins = newCoins, ownedSkins = newOwned, equippedSkin = itemId)
+            "hats" -> prof.copy(coins = newCoins, ownedHats = newOwned, equippedHat = itemId)
+            else -> prof.copy(coins = newCoins, ownedTools = newOwned, equippedTool = itemId)
+        }
+        showMessage("$label equipado!")
+    }
+
     fun buyOrEquipSkin(skin: MonkeySkin) {
+        if (repository == null) {
+            purchaseOrEquipLocally("skins", skin.id, skin.price, skin.label)
+            return
+        }
         viewModelScope.launch {
             val res = repository.purchaseAndEquipItem(currentProfile, "skins", skin.id, skin.price)
             res.onSuccess { showMessage("${skin.label} equipada!") }
@@ -219,6 +319,10 @@ class GameViewModel(
     }
 
     fun buyOrEquipHat(hat: HatType) {
+        if (repository == null) {
+            purchaseOrEquipLocally("hats", hat.id, hat.price, hat.label)
+            return
+        }
         viewModelScope.launch {
             val res = repository.purchaseAndEquipItem(currentProfile, "hats", hat.id, hat.price)
             res.onSuccess { showMessage("${hat.label} equipado!") }
@@ -227,6 +331,10 @@ class GameViewModel(
     }
 
     fun buyOrEquipTool(tool: ToolType) {
+        if (repository == null) {
+            purchaseOrEquipLocally("tools", tool.id, tool.price, tool.label)
+            return
+        }
         viewModelScope.launch {
             val res = repository.purchaseAndEquipItem(currentProfile, "tools", tool.id, tool.price)
             res.onSuccess { showMessage("${tool.label} selecionado!") }
@@ -248,10 +356,16 @@ class GameViewModel(
         netClient.sendStunPulse()
         if (stunned > 0) {
             showMessage("$stunned monstro(s) atordoado(s)!")
-            viewModelScope.launch {
-                repository.updateProfileFields(
-                    currentUserId,
-                    mapOf("monstersStunnedTotal" to prof.monstersStunnedTotal + stunned)
+            if (repository != null) {
+                viewModelScope.launch {
+                    repository.updateProfileFields(
+                        currentUserId,
+                        mapOf("monstersStunnedTotal" to prof.monstersStunnedTotal + stunned)
+                    )
+                }
+            } else {
+                _localProfile.value = _localProfile.value.copy(
+                    monstersStunnedTotal = prof.monstersStunnedTotal + stunned
                 )
             }
         } else {
@@ -272,6 +386,24 @@ class GameViewModel(
         }
         val targetPos = physics.getBuildWallPosition()
         netClient.sendBuildWall(targetPos)
+        if (repository == null) {
+            val wall = DefensiveWall(
+                id = "wall_${System.currentTimeMillis()}",
+                roomId = room.id,
+                ownerId = currentUserId,
+                visibility = room.visibility,
+                posX = targetPos.x.toDouble(),
+                posY = targetPos.y.toDouble(),
+                posZ = targetPos.z.toDouble()
+            )
+            _roomWalls.value = _roomWalls.value + wall
+            _localProfile.value = prof.copy(
+                coins = (prof.coins - 15L).coerceAtLeast(0L),
+                wallsBuiltTotal = prof.wallsBuiltTotal + 1L
+            )
+            showMessage("Parede defensiva construída!")
+            return
+        }
         viewModelScope.launch {
             val built = repository.buildDefensiveWall(
                 room.id,
@@ -302,6 +434,35 @@ class GameViewModel(
     ) {
         val prof = currentProfile
         val mode = ControlMode.fromId(prof.controlMode)
+        if (repository == null) {
+            val room = GameRoom(
+                id = "local_${code.lowercase()}",
+                ownerId = currentUserId,
+                code = code,
+                name = name,
+                visibility = if (isPrivate) "private" else "public",
+                memberUids = listOf(currentUserId),
+                vrCount = if (mode == ControlMode.VR_OPENXR) 1L else 0L,
+                mobileCount = if (mode == ControlMode.VR_OPENXR) 0L else 1L
+            )
+            _activeRoom.value = room
+            _currentScreen.value = AppScreen.PLAYING
+            if (mode == ControlMode.VR_OPENXR) {
+                _cameraMode.value = CameraViewMode.VR_STEREO
+            }
+            startRoomSync(room)
+            netClient.connect(
+                serverUrl = _nodeServerUrl.value,
+                playerId = currentUserId,
+                displayName = prof.displayName,
+                roomCode = room.code,
+                controlMode = mode.id,
+                skin = prof.equippedSkin,
+                hat = prof.equippedHat,
+                tool = prof.equippedTool
+            )
+            return
+        }
         viewModelScope.launch {
             val res = repository.ensureDefaultRoomAndCreate(name, code, isPrivate, mode)
             res.onSuccess { room ->
@@ -333,7 +494,7 @@ class GameViewModel(
         netClient.disconnect()
         _activeRoom.value = null
         _currentScreen.value = AppScreen.HOME
-        if (room != null) {
+        if (room != null && repository != null) {
             viewModelScope.launch {
                 repository.removePlayerFromRoom(room.id, currentUserId)
             }
@@ -343,16 +504,18 @@ class GameViewModel(
     private fun startRoomSync(room: GameRoom) {
         stopRoomSync()
 
-        playersListenJob = viewModelScope.launch {
-            repository.observeRoomPlayers(room.id)
-                .catch { e -> Log.w("GameVM", "RoomPlayers listener encerrado: ${e.message}") }
-                .collect { _roomPlayers.value = it }
-        }
+        if (repository != null) {
+            playersListenJob = viewModelScope.launch {
+                repository.observeRoomPlayers(room.id)
+                    .catch { e -> Log.w("GameVM", "RoomPlayers listener encerrado: ${e.message}") }
+                    .collect { _roomPlayers.value = it }
+            }
 
-        wallsListenJob = viewModelScope.launch {
-            repository.observeRoomWalls(room.id)
-                .catch { e -> Log.w("GameVM", "RoomWalls listener encerrado: ${e.message}") }
-                .collect { _roomWalls.value = it }
+            wallsListenJob = viewModelScope.launch {
+                repository.observeRoomWalls(room.id)
+                    .catch { e -> Log.w("GameVM", "RoomWalls listener encerrado: ${e.message}") }
+                    .collect { _roomWalls.value = it }
+            }
         }
 
         // Loop periódico: sincroniza estado físico no Node.js (alta taxa) e Firestore (persistente/cross-play)
@@ -376,8 +539,8 @@ class GameViewModel(
                     )
                 }
 
-                // Sincroniza Firestore a cada ~750ms para economizar quota mantendo cross-play real
-                if (tick % 10 == 0) {
+                // Sincroniza Firestore a cada ~750ms quando online
+                if (repository != null && tick % 10 == 0) {
                     repository.publishLocalPlayerState(
                         room.id,
                         room.visibility,

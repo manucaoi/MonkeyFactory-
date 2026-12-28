@@ -112,7 +112,8 @@ fun HomeLobbyScreen(viewModel: GameViewModel) {
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        "Olá, ${profile.displayName} · ${selectedSkin.label}",
+                        if (viewModel.isOfflineMode) "Modo Local Mobile · ${selectedSkin.label}"
+                        else "Olá, ${profile.displayName} · ${selectedSkin.label}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -650,7 +651,13 @@ fun SettingsScreen(viewModel: GameViewModel) {
     BackHandler { viewModel.navigateTo(AppScreen.HOME) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (_: Exception) {
+            null
+        }
+    }
     val profile = viewModel.currentProfile
 
     var scale by remember(profile.joystickScale) { mutableDoubleStateOf(profile.joystickScale) }
@@ -732,20 +739,22 @@ fun SettingsScreen(viewModel: GameViewModel) {
             }
         }
 
-        item {
-            OutlinedButton(
-                onClick = {
-                    viewModel.leaveRoom()
-                    signOutUser(credentialManager, scope)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("sign_out_button")
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Sair da Conta Google")
+        if (!viewModel.isOfflineMode) {
+            item {
+                OutlinedButton(
+                    onClick = {
+                        viewModel.leaveRoom()
+                        signOutUser(credentialManager, scope)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("sign_out_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Sair da Conta Google")
+                }
             }
         }
     }

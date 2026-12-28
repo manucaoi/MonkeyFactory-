@@ -28,9 +28,11 @@ import com.example.ui.SettingsScreen
 import com.example.ui.ShopScreen
 import com.example.ui.theme.GillaPrimoTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,19 +48,69 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun GillaPrimoApp() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) {
+        try {
+            FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    if (!isFirebaseReady) {
+        // Fallback seguro para APKs compilados sem google-services.json (ex.: GitHub Releases).
+        // Evita crash imediato na abertura e libera o jogo completo em modo local Mobile.
+        val offlineVm: GameViewModel = viewModel(
+            key = "offline_mobile_player",
+            factory = viewModelFactory {
+                initializer {
+                    GameViewModel(
+                        repository = null,
+                        currentUserId = "local_mobile",
+                        displayNameFallback = "Gilla Mobile"
+                    )
+                }
+            }
+        )
+        AuthenticatedContent(offlineVm)
+        return
+    }
+
+    var currentUser by remember {
+        mutableStateOf(
+            try {
+                Firebase.auth.currentUser
+            } catch (_: Exception) {
+                null
+            }
+        )
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        try {
+            Firebase.auth.addAuthStateListener(listener)
+        } catch (_: Exception) {
+        }
+        onDispose {
+            try {
+                Firebase.auth.removeAuthStateListener(listener)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        AuthScreen(onAuthSuccess = {
+            currentUser = try {
+                Firebase.auth.currentUser
+            } catch (_: Exception) {
+                null
+            }
+        })
     } else {
         key(user.uid) {
             val vm: GameViewModel = viewModel(
@@ -66,10 +118,14 @@ private fun GillaPrimoApp() {
                 factory = viewModelFactory {
                     initializer {
                         val app = checkNotNull(this[APPLICATION_KEY])
-                        val dbId = app.getString(R.string.firestore_database_id)
-                        val db = FirebaseFirestore.getInstance(dbId)
+                        val db = try {
+                            val dbId = app.getString(R.string.firestore_database_id)
+                            FirebaseFirestore.getInstance(dbId)
+                        } catch (_: Exception) {
+                            null
+                        }
                         GameViewModel(
-                            repository = GameRepository(db),
+                            repository = db?.let { GameRepository(it) },
                             currentUserId = user.uid,
                             displayNameFallback = user.displayName ?: "Gilla"
                         )

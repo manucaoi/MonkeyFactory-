@@ -85,18 +85,22 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
 }
 
 fun signOutUser(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onDone: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w("Auth", "Erro ao limpar credenciais: ${e.message}")
             } finally {
-                Firebase.auth.signOut()
+                try {
+                    Firebase.auth.signOut()
+                } catch (e: Exception) {
+                    Log.w("Auth", "Firebase signOut ignorado: ${e.message}")
+                }
                 onDone()
             }
         }
@@ -117,7 +121,14 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
         }
     }
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val credentialManager = remember(context) {
+        try {
+            CredentialManager.create(context)
+        } catch (e: Exception) {
+            Log.w("Auth", "CredentialManager indisponível: ${e.message}")
+            null
+        }
+    }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -129,6 +140,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
         }
         val activity = context.findActivity() ?: return@LaunchedEffect
         val clientId = webClientId ?: return@LaunchedEffect
+        val cm = credentialManager ?: return@LaunchedEffect
         try {
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(true)
@@ -138,7 +150,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(googleIdOption)
                 .build()
-            val cred = credentialManager.getCredential(activity, request).credential
+            val cred = cm.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -268,6 +280,11 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         errorMessage = "Configuração do Google Sign-In ausente."
                         return@Button
                     }
+                    val cm = credentialManager
+                    if (cm == null) {
+                        errorMessage = "Login Google indisponível neste dispositivo."
+                        return@Button
+                    }
                     isLoading = true
                     errorMessage = null
                     scope.launch {
@@ -276,7 +293,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                             val request = GetCredentialRequest.Builder()
                                 .addCredentialOption(option)
                                 .build()
-                            val cred = credentialManager.getCredential(activity, request).credential
+                            val cred = cm.getCredential(activity, request).credential
                             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                                 Firebase.auth.signInWithCredential(
